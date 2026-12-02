@@ -1,0 +1,89 @@
+{
+  "temp_dir": "D:\\temp_skydbval",
+  "engines": {
+    "2.5": {
+      "version": "2.5",
+      "isql_path": "C:\\Firebird\\2.5\\bin\\isql.exe",
+      "gfix_path": "C:\\Firebird\\2.5\\bin\\gfix.exe",
+      "client_dir": "C:\\Firebird\\ClientLibs\\32\\2.5",
+      "default_port": "3050",
+      "user": "SYSDBA",
+      "password": "masterkey"
+    },
+    "4.0": {
+      "version": "4.0",
+      "isql_path": "C:\\Firebird\\4.0\\isql.exe",
+      "gfix_path": "C:\\Firebird\\4.0\\gfix.exe",
+      "client_dir": "C:\\Firebird\\ClientLibs\\32\\4.0",
+      "default_port": "3054",
+      "user": "SYSDBA",
+      "password": "masterkey"
+    },
+    "5.0": {
+      "version": "5.0",
+      "isql_path": "C:\\Firebird\\5.0\\isql.exe",
+      "gfix_path": "C:\\Firebird\\5.0\\gfix.exe",
+      "client_dir": "C:\\Firebird\\ClientLibs\\32\\5.0",
+      "default_port": "3055",
+      "user": "SYSDBA",
+      "password": "masterkey"
+    }
+  },
+  "systems": {
+    "financeiro": {
+      "id": "financeiro",
+      "name": "Sistema Financeiro",
+      "plugin": "financeiro",
+      "xml_path": "C:\\caminho\\para\\scripts_update.xml",
+      "post_update_command": "",
+      "post_update_sql": [],
+      "target_version": "",
+      "generic_checks": [],
+      "generic_scenarios": []
+    },
+    "generic": {
+      "id": "generic",
+      "name": "Sistema Genérico (SQL Configurável)",
+      "plugin": "generic",
+      "xml_path": "C:\\caminho\\para\\sistema_generico.xml",
+      "post_update_command": "",
+      "post_update_sql": [],
+      "target_version": "",
+      "generic_checks": [
+        {
+          "id": "CHK_PARAMETROS",
+          "label": "Exemplo: Contagem de registros em tabela de parâmetros",
+          "sql_before": "SELECT COUNT(*) FROM RDB$RELATIONS WHERE COALESCE(RDB$SYSTEM_FLAG, 0) = 0;",
+          "sql_after": "",
+          "mode": "exact_match"
+        }
+      ],
+      "generic_scenarios": [
+        {
+          "id": "SCN_EXEMPLO",
+          "label": "Exemplo: Cenário de validação pós-update",
+          "setup_sql": "SELECT 1 FROM RDB$DATABASE;",
+          "measure_sql": "SELECT COUNT(*) FROM RDB$RELATIONS WHERE COALESCE(RDB$SYSTEM_FLAG, 0) = 0;"
+        }
+      ]
+    }
+  },
+  "databases": [
+    {
+      "id": "BASE_EXEMPLO_FB25",
+      "label": "Base Exemplo (Firebird 2.5)",
+      "source_fdb": "C:\\caminho\\dados\\EXEMPLO_FB25.FDB",
+      "fb_version": "2.5",
+      "port": "3050",
+      "system_id": "financeiro"
+    },
+    {
+      "id": "BASE_EXEMPLO_FB50",
+      "label": "Base Exemplo (Firebird 5.0)",
+      "source_fdb": "C:\\caminho\\dados\\EXEMPLO_FB50.FDB",
+      "fb_version": "5.0",
+      "port": "3055",
+      "system_id": "financeiro"
+    }
+  ]
+}

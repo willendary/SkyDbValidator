@@ -1,0 +1,28 @@
+{
+  "id": "outro_sistema",
+  "name": "Outro Sistema Firebird (Exemplo)",
+  "plugin": "generic",
+  "xml_path": "C:\\caminho\\para\\outro_sistema.xml",
+  "post_update_command": "",
+  "post_update_sql": [
+    "UPDATE CTRLDB SET VALOR = '1' WHERE SECAO = 'SCRIPTS' AND IDENTIFICADOR = 'EXEMPLO_SCRIPT';"
+  ],
+  "target_version": "",
+  "generic_checks": [
+    {
+      "id": "CHK_TABELAS_USUARIO",
+      "label": "Tabelas de usuário",
+      "sql_before": "SELECT TRIM(RDB$RELATION_NAME) FROM RDB$RELATIONS WHERE COALESCE(RDB$SYSTEM_FLAG, 0) = 0 AND RDB$VIEW_BLR IS NULL ORDER BY 1;",
+      "sql_after": "",
+      "mode": "exact_match"
+    }
+  ],
+  "generic_scenarios": [
+    {
+      "id": "SCN_SMOKE_SCHEMA",
+      "label": "Contagem de objetos pós-atualização",
+      "setup_sql": "",
+      "measure_sql": "SELECT COUNT(*) FROM RDB$PROCEDURES WHERE COALESCE(RDB$SYSTEM_FLAG, 0) = 0;"
+    }
+  ]
+}

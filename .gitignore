@@ -1,0 +1,35 @@
+# Secrets and local environment configuration (NEVER commit real client DBs or paths)
+config.local.json
+*.local.json
+.env
+.streamlit/secrets.toml
+local/
+
+# Execution artifacts, temporary Firebird copies & proprietary XML/binaries
+runs/
+temp/
+*.fdb
+*.FDB
+*.fbk
+*.gbk
+*.exe
+*.dll
+*.log
+*Tests_*.txt
+financeiro.xml
+
+# Python environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

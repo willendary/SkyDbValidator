@@ -1,0 +1,11 @@
+{
+  "id": "financeiro",
+  "name": "Sistema Financeiro",
+  "plugin": "financeiro",
+  "xml_path": "C:\\caminho\\para\\financeiro.xml",
+  "post_update_command": "\"C:\\caminho\\para\\AtualizadorProcedures.exe\" {port} \"{fdb}\" \"{fbclient}\" --only-procs",
+  "post_update_sql": [],
+  "target_version": "",
+  "generic_checks": [],
+  "generic_scenarios": []
+}
