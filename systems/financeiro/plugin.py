@@ -10,6 +10,7 @@ from core.updater import UpdateEngine
 from systems.base import ProgressCallback, SystemPlugin
 from systems.financeiro.origin_simulator import (
     SCENARIO_CATALOG,
+    SCENARIO_DETAILS,
     run_financeiro_origin_simulator,
 )
 from systems.financeiro.shadow_replay import run_financeiro_shadow_replay
@@ -23,7 +24,16 @@ class FinanceiroPlugin(SystemPlugin):
     supports_origin_simulator = True
 
     def list_scenarios(self, profile: Optional[SystemProfile] = None) -> list[dict[str, str]]:
-        return [{"id": k, "label": v} for k, v in SCENARIO_CATALOG.items()]
+        return [
+            {
+                "id": k,
+                "label": v["resumo"],
+                "objetivo": v["objetivo"],
+                "dados": v["dados"],
+                "validacoes": v["validacoes"],
+            }
+            for k, v in SCENARIO_DETAILS.items()
+        ]
 
     def run_shadow_replay(
         self,

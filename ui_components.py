@@ -7,7 +7,7 @@ import streamlit as st
 
 from core.models import ValidationRunReport
 from core.reports import export_html, export_json, export_markdown
-from systems.financeiro.origin_simulator import classify_scenario_diff
+from systems.financeiro.origin_simulator import SCENARIO_DETAILS, classify_scenario_diff
 
 
 def verdict_badge(verdict: str) -> None:
@@ -331,6 +331,7 @@ def render_simulator_report(sim: dict, key_prefix: str = "sim") -> None:
 
     comp = sim.get("comparison") or {}
     cat = sim.get("catalog") or {}
+    details_map = sim.get("scenario_details") or SCENARIO_DETAILS
 
     classified: dict[str, dict[str, str]] = {}
     counts = {"IDÊNTICO": 0, "CORREÇÃO": 0, "PADRONIZAÇÃO": 0, "NOVOS_TRIBUTOS_2027": 0, "ATENÇÃO": 0}
@@ -364,6 +365,7 @@ def render_simulator_report(sim: dict, key_prefix: str = "sim") -> None:
         if status_filter and st_lbl not in status_filter:
             continue
         d_areas = list((cdata.get("diffs") or {}).keys())
+        det = details_map.get(cid, {})
         matrix_rows.append(
             {
                 "Cenário": cid,
@@ -371,6 +373,7 @@ def render_simulator_report(sim: dict, key_prefix: str = "sim") -> None:
                 "Classificação": st_lbl,
                 "Áreas com diferença": ", ".join(d_areas) if d_areas else "-",
                 "Diagnóstico": cls_info.get("reason", ""),
+                "O que o cenário testa": det.get("objetivo", ""),
             }
         )
     st.dataframe(
@@ -381,6 +384,24 @@ def render_simulator_report(sim: dict, key_prefix: str = "sim") -> None:
     )
 
     if comp:
+        with st.expander("Guia rápido dos cenários executados", icon=":material/info:", expanded=False):
+            st.dataframe(
+                pd.DataFrame(
+                    [
+                        {
+                            "Cenário": cid,
+                            "O que faz": (details_map.get(cid) or {}).get("objetivo", cat.get(cid, cid)),
+                            "Massa inserida": (details_map.get(cid) or {}).get("dados", "-"),
+                            "O que compara": (details_map.get(cid) or {}).get("validacoes", "-"),
+                        }
+                        for cid in comp.keys()
+                    ]
+                ),
+                hide_index=True,
+                width="stretch",
+                alt="Guia rápido explicando cada cenário desta execução",
+            )
+
         chosen = st.selectbox(
             "Detalhar cenário (Base Antiga vs Base Nova)",
             list(comp.keys()),
@@ -397,6 +418,13 @@ def render_simulator_report(sim: dict, key_prefix: str = "sim") -> None:
         else:
             st.badge(st_name, icon=":material/warning:", color="red")
         st.caption(cls_info.get("reason", ""))
+
+        scn_meta = details_map.get(chosen)
+        if scn_meta:
+            with st.container(border=True):
+                st.markdown(f"**O que este cenário faz:** {scn_meta.get('objetivo', '')}")
+                st.markdown(f"**Massa inserida:** {scn_meta.get('dados', '')}")
+                st.markdown(f"**O que é comparado:** {scn_meta.get('validacoes', '')}")
 
         c_old, c_new = st.columns(2)
         with c_old:

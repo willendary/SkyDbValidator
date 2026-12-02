@@ -12,24 +12,96 @@ from core.updater import UpdateEngine
 
 ProgressCallback = Optional[Callable[[str, float], None]]
 
-SCENARIO_CATALOG: dict[str, str] = {
-    "C01_ENC_SIMPLES_2026": "Encaminhamento simples 2026 (emolumentos + ISSQN 5%)",
-    "C02A_RECIBO_REPASSE_T_2026": "Recibo com ISSQNREPASSE='T' (2026)",
-    "C02B_RECIBO_REPASSE_F_2026": "Recibo com ISSQNREPASSE='F' (2026)",
-    "C03_ISSQN_POR_DENTRO_2026": "Cálculo ISSQN por dentro (ISSQNCALCULO='2')",
-    "C04_TRIBUTOS_ORIGEM_FRJ_FUNDEP_2026": "Tributos pré-gravados na origem (FRJ/FUNDEP/ISSQN)",
-    "C05_DEPOSITO_ANTECIPADO_E_RECIBO": "Depósito antecipado + emissão de recibo vinculado",
-    "C06_COMPROVANTE_CUSTAS": "Comprovante de custas (emol + repasse + avulso + selo)",
-    "C07_ORCAMENTO_COMPLETO": "Orçamento (pendente + parcial emitido em recibo)",
-    "C08_MULTI_ENCAMINHAMENTO_RECIBO": "Múltiplos encaminhamentos agrupados em um recibo",
-    "C09_DEBITO_ESTORNO_E_GRATUITO": "Lançamento crédito/débito (estorno) + ato gratuito",
-    "C10A_CANCELAMENTO_PARCIAL_ENC": "Encaminhamento ativo com lançamento cancelado",
-    "C10B_RECIBO_CANCELADO_COM_FRJ": "Recibo cancelado mantendo histórico tributário",
-    "C11_FLUXO_2027_FALLBACK": "Fluxo 2027 fallback automático (CBS/IBS sem ELT de origem)",
-    "C12_FLUXO_2027_COM_ELT_ORIGEM": "Fluxo 2027 com ELT preenchido em 6 casas decimais pela origem",
+SCENARIO_DETAILS: dict[str, dict[str, str]] = {
+    "C01_ENC_SIMPLES_2026": {
+        "resumo": "Encaminhamento simples 2026 (emolumentos + ISSQN 5%)",
+        "objetivo": "Simula um encaminhamento comum enviado pelo sistema de origem antes de 2027, verificando cálculo base de emolumentos, arredondamento/truncamento de ISSQN e gravação automática em ENCAMINHARECIBOS.",
+        "dados": "1 encaminhamento (data 15/11/2026) com 2 itens de emolumento: R$ 100,12 + R$ 50,07 (total R$ 150,19) e ISSQN 5%.",
+        "validacoes": "Compara OBTERTOTENCAMINHA vs tabela ENCAMINHARECIBOS (ISSQN=7,51 ou 7,50 conforme regra da base, sem CBS/IBS).",
+    },
+    "C02A_RECIBO_REPASSE_T_2026": {
+        "resumo": "Recibo com ISSQNREPASSE='T' (2026)",
+        "objetivo": "Simula o ciclo completo de encaminhamento + emissão de recibo quando o ISSQN é repassado ao cliente (ISSQNREPASSE='T'), validando se cobrança e caixa fecham com o total.",
+        "dados": "Encaminhamento + Recibo (R$ 100,12 + R$ 50,07 = R$ 150,19), ISSQN 5% e ISSQNREPASSE='T'.",
+        "validacoes": "Compara OBTERTOTENCAMINHA, ENCAMINHARECIBOS, OBTERTOTAISRECIBO, RECIBOS e movimentação de caixa (OBTERLANCAMENTOSMOVIMENTACAO).",
+    },
+    "C02B_RECIBO_REPASSE_F_2026": {
+        "resumo": "Recibo com ISSQNREPASSE='F' (2026)",
+        "objetivo": "Simula emissão de recibo quando o cartório absorve o ISSQN sem repassar ao cliente (ISSQNREPASSE='F'), garantindo que TOTALRECIBO, TOTALAPAGAR e o Caixa não somem o ISSQN.",
+        "dados": "Encaminhamento + Recibo (R$ 100,12 + R$ 50,07 = R$ 150,19), ISSQN 5% e ISSQNREPASSE='F'.",
+        "validacoes": "Verifica TOTALISSQN calculado (informativo), ISSQNREPASSE=0, TOTALRECIBO/TOTALAPAGAR=150,19 e Caixa=150,19.",
+    },
+    "C03_ISSQN_POR_DENTRO_2026": {
+        "resumo": "Cálculo ISSQN por dentro (ISSQNCALCULO='2')",
+        "objetivo": "Valida a fórmula de ISSQN embutido 'por dentro' — valor / (1 - alíquota) - valor — tanto no encaminhamento quanto no recibo emitido.",
+        "dados": "Encaminhamento + Recibo com ISSQNCALCULO='2', emolumento de R$ 200,00 e alíquota de 5% (ISSQN esperado ~10,53 ou 10,52).",
+        "validacoes": "Compara cálculo por dentro nas procedures e tabelas do encaminhamento, recibo e movimento de caixa.",
+    },
+    "C04_TRIBUTOS_ORIGEM_FRJ_FUNDEP_2026": {
+        "resumo": "Tributos pré-gravados na origem (FRJ/FUNDEP/ISSQN)",
+        "objetivo": "Simula quando o sistema de origem já grava previamente FRJ, FUNDEP e ISSQN na tabela ENCAMINHALANCAMENTOSTRIBUTOS (ELT), garantindo que o Financeiro respeite e some esses tributos corretamente.",
+        "dados": "Emolumento R$ 200,00 + ELT pré-gravado com FRJ=R$ 25,00, FUNDEP=R$ 5,00 e ISSQN=R$ 10,00 (ISS 5%).",
+        "validacoes": "Confere se FRJ, FUNDEP e ISSQN aparecem preservados em OBTERTOTENCAMINHA, ENCAMINHARECIBOS, OBTERTOTAISRECIBO, RECIBOS e Caixa.",
+    },
+    "C05_DEPOSITO_ANTECIPADO_E_RECIBO": {
+        "resumo": "Depósito antecipado + emissão de recibo vinculado",
+        "objetivo": "Simula encaminhamento com pagamento antecipado (depósito prévio deduzido a débito), validando o abatimento em TOTALAPAGAR, o cálculo no comprovante de depósito e o reflexo no caixa.",
+        "dados": "Emolumento R$ 300,00 (ISS 5% = R$ 15,00) + depósito antecipado de R$ 150,00 (DEBITOCREDITO='D', DEPOSITO='T') com comprovante 999001.",
+        "validacoes": "Confere TOTALENCAMINHA/TOTALRECIBO=315,00, abatimento para TOTALAPAGAR=165,00, Caixa=165,00 e OBTERVALORTOTDEPOSITOENCAMINHA=150,00.",
+    },
+    "C06_COMPROVANTE_CUSTAS": {
+        "resumo": "Comprovante de custas (emol + repasse + avulso + selo)",
+        "objetivo": "Simula a rotina de Comprovante de Custas combinando emolumento tributável, repasse, item avulso sem emolumento e selo (em ENCAMINHALANCAMENTOSELOS ou selo SC).",
+        "dados": "Emolumento R$ 180,00 (ISS 5%) + Repasse R$ 45,00 + Avulso R$ 20,00 + Selo R$ 12,00 vinculados ao comprovante 999002.",
+        "validacoes": "Verifica separação entre EMOL, REP, LANC (avulso), SELO, ISSQN=9,00 e fechamento em OBTERTOTENCAMINHA vs ENCAMINHARECIBOS.",
+    },
+    "C07_ORCAMENTO_COMPLETO": {
+        "resumo": "Orçamento (pendente + parcial emitido em recibo)",
+        "objetivo": "Valida o cálculo de orçamento quando há simultaneamente um encaminhamento ainda pendente e outro já faturado em recibo (conferindo qual parcela compõe OBTERTOTAISORCAMENTO).",
+        "dados": "Orçamento único com 2 encaminhamentos em 2026: R$ 150,00 pendente + R$ 250,00 emitido em recibo (ISS 5%).",
+        "validacoes": "Compara todos os campos retornados por OBTERTOTAISORCAMENTO entre Base Antiga e Base Nova.",
+    },
+    "C08_MULTI_ENCAMINHAMENTO_RECIBO": {
+        "resumo": "Múltiplos encaminhamentos agrupados em um recibo",
+        "objetivo": "Simula a emissão de um único recibo agrupando dois encaminhamentos com valores quebrados, testando o ponto exato onde arredondar por item vs no total gera diferença de R$ 0,01 no ISSQN.",
+        "dados": "Encaminhamento 1 (R$ 120,33) + Encaminhamento 2 (R$ 80,67) = R$ 201,00 no mesmo Recibo, ISSQN 5%.",
+        "validacoes": "Compara OBTERTOTENCAMINHA com lista ('E1,E2'), ENCAMINHARECIBOS, OBTERTOTAISRECIBO, RECIBOS e Caixa.",
+    },
+    "C09_DEBITO_ESTORNO_E_GRATUITO": {
+        "resumo": "Lançamento crédito/débito (estorno) + ato gratuito",
+        "objetivo": "Testa se estornos parciais a débito (DEBITOCREDITO='D') abatem corretamente a base de cálculo do ISSQN e se atos gratuitos (COBRAREMOL='F') ficam de fora da tributação.",
+        "dados": "Crédito R$ 500,00 + Débito/Estorno R$ 200,00 (emolumento líquido = R$ 300,00) + item gratuito R$ 100,00 com COBRAREMOL='F' e ISSQN 5%.",
+        "validacoes": "Verifica se EMOL=300,00 e se ISSQN incide sobre os 300,00 líquidos (R$ 15,00), sem cobrar ISSQN sobre o estorno nem sobre o ato gratuito.",
+    },
+    "C10A_CANCELAMENTO_PARCIAL_ENC": {
+        "resumo": "Encaminhamento ativo com lançamento cancelado",
+        "objetivo": "Simula um encaminhamento ativo onde um de seus lançamentos foi cancelado (SITUACAO='C'), garantindo que o item cancelado não seja cobrado nem tributado.",
+        "dados": "1 lançamento ativo (R$ 200,00, SITUACAO='P') + 1 lançamento cancelado (R$ 150,00, SITUACAO='C'), ISSQN 5%.",
+        "validacoes": "Confere que apenas o lançamento ativo de R$ 200,00 entra em OBTERTOTENCAMINHA e ENCAMINHARECIBOS (APAGAR=210,00).",
+    },
+    "C10B_RECIBO_CANCELADO_COM_FRJ": {
+        "resumo": "Recibo cancelado mantendo histórico tributário",
+        "objetivo": "Simula encaminhamento e recibo cancelados (SITUACAO='C') com tributo FRJ gravado, verificando o comportamento do cancelamento nas procedures de encaminhamento e recibo.",
+        "dados": "Encaminhamento cancelado (SITUACAO='C', R$ 100,00 + FRJ R$ 20,00 + ISSQN R$ 5,00) ligado a Recibo cancelado (SITUACAO='C').",
+        "validacoes": "Compara OBTERTOTENCAMINHA, ENCAMINHARECIBOS, OBTERTOTAISRECIBO e RECIBOS entre Base Antiga e Base Nova.",
+    },
+    "C11_FLUXO_2027_FALLBACK": {
+        "resumo": "Fluxo 2027 fallback automático (CBS/IBS sem ELT de origem)",
+        "objetivo": "Simula operações a partir de 01/01/2027 quando a origem ainda NÃO preencheu ENCAMINHALANCAMENTOSTRIBUTOS, testando o cálculo automático via TRIBUTOSESTADUAIS ('IG') e propagação para recibo, orçamento e caixa.",
+        "dados": "Data 02/01/2027: Orçamento + Encaminhamento + Recibo com Emol R$ 500,00 (ISS 5%), Repasse R$ 50,00 e Depósito R$ 100,00 (CBS 11,20% + IBS 0,10%).",
+        "validacoes": "Valida geração automática de CBS=56,00, IBS=0,50, TOTALTRIBUTOS=81,50 e fechamento em R$ 531,50 no Encaminhamento, Recibo, Orçamento e Caixa.",
+    },
+    "C12_FLUXO_2027_COM_ELT_ORIGEM": {
+        "resumo": "Fluxo 2027 com ELT preenchido em 6 casas decimais pela origem",
+        "objetivo": "Simula operações em 2027 quando a origem envia ISS, CBS e IBS calculados em 6 casas decimais em ENCAMINHALANCAMENTOSTRIBUTOS, validando se o Financeiro preserva a precisão e fecha o centavo no caixa.",
+        "dados": "Data 02/01/2027: Emol R$ 500,00 + ELT com VALORISS=25,123456, VALORCBS=55,555555 e VALORIBS=0,555555 (soma tributos 81,234566).",
+        "validacoes": "Confere preservação exata das 6 casas em TISS/TCBS/TIBS/TTRIB, arredondamento para R$ 581,23 no documento e lançamento no Caixa (MOV) por tipo de tributo.",
+    },
 }
 
-SCENARIO_ORDER = list(SCENARIO_CATALOG.keys())
+SCENARIO_CATALOG: dict[str, str] = {k: v["resumo"] for k, v in SCENARIO_DETAILS.items()}
+
+SCENARIO_ORDER = list(SCENARIO_DETAILS.keys())
 
 
 def _qrows(fb_mgr: FirebirdManager, db: DatabaseTarget, copy_path: pathlib.Path, sql: str) -> list[list[str]]:
@@ -1155,6 +1227,7 @@ def run_financeiro_origin_simulator(
         "update_verdict": up_rep.verdict,
         "fixed_ids": fixed_ids,
         "catalog": {k: SCENARIO_CATALOG[k] for k in order},
+        "scenario_details": {k: SCENARIO_DETAILS[k] for k in order},
         "comparison": comp,
         "diff_non_2027_count": diff_non_2027,
         "attention_count": attention_count,

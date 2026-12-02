@@ -6,7 +6,7 @@ import html
 import json
 
 from core.models import ValidationRunReport
-from systems.financeiro.origin_simulator import classify_scenario_diff
+from systems.financeiro.origin_simulator import SCENARIO_DETAILS, classify_scenario_diff
 
 
 def export_json(report: ValidationRunReport) -> str:
@@ -122,8 +122,10 @@ def export_markdown(report: ValidationRunReport) -> str:
         else:
             comp = sim.get("comparison", {})
             catalog = sim.get("catalog", {})
+            details_map = sim.get("scenario_details") or SCENARIO_DETAILS
             counts = {"IDÊNTICO": 0, "CORREÇÃO": 0, "PADRONIZAÇÃO": 0, "NOVOS_TRIBUTOS_2027": 0, "ATENÇÃO": 0}
             rows_md: list[str] = []
+            guide_md: list[str] = []
             for cid, cdata in comp.items():
                 d_areas = list((cdata.get("diffs") or {}).keys())
                 cls_info = cdata.get("classification") or classify_scenario_diff(cid, cdata)
@@ -133,6 +135,12 @@ def export_markdown(report: ValidationRunReport) -> str:
                 rows_md.append(
                     f"| `{cid}` | {catalog.get(cid, cid)} | **{st_lbl}** | {', '.join(d_areas) if d_areas else '-'} | {reason} |"
                 )
+                det = details_map.get(cid)
+                if det:
+                    guide_md.append(
+                        f"- **`{cid}` ({det.get('resumo', catalog.get(cid, cid))})**: {det.get('objetivo', '')} "
+                        f"*Massa:* {det.get('dados', '')} *Comparação:* {det.get('validacoes', '')}"
+                    )
             lines.append(
                 f"- **Resumo:** Idênticos=`{counts['IDÊNTICO']}` | Correções=`{counts['CORREÇÃO']}` | "
                 f"Padronizações=`{counts['PADRONIZAÇÃO']}` | 2027=`{counts['NOVOS_TRIBUTOS_2027']}` | "
@@ -140,6 +148,9 @@ def export_markdown(report: ValidationRunReport) -> str:
             )
             lines.extend(["", "| Cenário | Descrição | Classificação | Áreas com Diferença | Diagnóstico |", "|---|---|---|---|---|"])
             lines.extend(rows_md)
+            if guide_md:
+                lines.extend(["", "### Explicação dos cenários simulados", ""])
+                lines.extend(guide_md)
         lines.append("")
 
     return "\n".join(lines)
@@ -229,6 +240,7 @@ def export_html(report: ValidationRunReport) -> str:
         else:
             comp = sim.get("comparison", {})
             cat = sim.get("catalog", {})
+            details_map = sim.get("scenario_details") or SCENARIO_DETAILS
             counts = {"IDÊNTICO": 0, "CORREÇÃO": 0, "PADRONIZAÇÃO": 0, "NOVOS_TRIBUTOS_2027": 0, "ATENÇÃO": 0}
             rows = []
             for cid, cdata in comp.items():
@@ -242,8 +254,12 @@ def export_html(report: ValidationRunReport) -> str:
                     if lbl in ("IDÊNTICO", "CORREÇÃO")
                     else ("info" if lbl in ("PADRONIZAÇÃO", "NOVOS_TRIBUTOS_2027") else "error")
                 )
+                det = details_map.get(cid) or {}
+                obj_html = f"<div class='sub'><strong>O que faz:</strong> {html.escape(det['objetivo'])}</div>" if det.get("objetivo") else ""
+                dat_html = f"<div class='sub'><strong>Massa:</strong> {html.escape(det['dados'])}</div>" if det.get("dados") else ""
                 rows.append(
-                    f"<tr><td><code>{html.escape(cid)}</code></td><td>{html.escape(cat.get(cid, cid))}</td>"
+                    f"<tr><td><code>{html.escape(cid)}</code></td>"
+                    f"<td><strong>{html.escape(cat.get(cid, cid))}</strong>{obj_html}{dat_html}</td>"
                     f"<td><span class='pill {pill_cls}'>{html.escape(lbl)}</span></td>"
                     f"<td>{html.escape(', '.join(areas) if areas else '-')}</td>"
                     f"<td>{html.escape(reason)}</td></tr>"
@@ -253,7 +269,7 @@ def export_html(report: ValidationRunReport) -> str:
                 <p><strong>Idênticos:</strong> {counts['IDÊNTICO']} &bull; <strong>Correções:</strong> {counts['CORREÇÃO']} &bull;
                 <strong>Padronizações:</strong> {counts['PADRONIZAÇÃO']} &bull; <strong>2027 (CBS/IBS):</strong> {counts['NOVOS_TRIBUTOS_2027']} &bull;
                 <strong>Atenção/Regressão:</strong> {counts['ATENÇÃO']}</p>
-                <table><thead><tr><th>Cenário</th><th>Descrição</th><th>Classificação</th><th>Áreas com Diferença</th><th>Diagnóstico</th></tr></thead>
+                <table><thead><tr><th>Cenário</th><th>Descrição &amp; Explicação</th><th>Classificação</th><th>Áreas com Diferença</th><th>Diagnóstico</th></tr></thead>
                 <tbody>{''.join(rows)}</tbody></table></section>"""
             )
 
@@ -278,8 +294,9 @@ def export_html(report: ValidationRunReport) -> str:
     .pill.ignored {{ background: #fff8c5; color: #7d4e00; }}
     .pill.error {{ background: #ffebe9; color: #82071e; }}
     table {{ width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }}
-    th, td {{ border-bottom: 1px solid #d8dee4; padding: 8px 10px; text-align: left; }}
+    th, td {{ border-bottom: 1px solid #d8dee4; padding: 8px 10px; text-align: left; vertical-align: top; }}
     th {{ background: #f6f8fa; font-weight: 600; }}
+    .sub {{ color: #57606a; font-size: 12px; margin-top: 3px; }}
     pre {{ background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 8px; padding: 12px; overflow-x: auto; font-size: 12px; }}
   </style>
 </head>

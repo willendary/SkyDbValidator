@@ -7,8 +7,15 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from core.models import ValidationRunReport
+from core.reports import export_html, export_markdown
 from core.runner import compute_overall_verdict
-from systems.financeiro.origin_simulator import classify_scenario_diff
+from systems.financeiro.origin_simulator import (
+    SCENARIO_DETAILS,
+    SCENARIO_ORDER,
+    classify_scenario_diff,
+)
+from systems.financeiro.plugin import FinanceiroPlugin
 
 
 class SimulatorClassificationTests(unittest.TestCase):
@@ -170,6 +177,49 @@ class SimulatorClassificationTests(unittest.TestCase):
             compute_overall_verdict(sim_dict={"mode": "financeiro", "attention_count": 1, "diff_non_2027_count": 1}),
             "APROVADO_COM_ALERTAS",
         )
+
+    def test_all_scenarios_have_complete_explanations(self):
+        for cid in SCENARIO_ORDER:
+            det = SCENARIO_DETAILS.get(cid)
+            self.assertIsNotNone(det, f"Missing SCENARIO_DETAILS for {cid}")
+            for field in ("resumo", "objetivo", "dados", "validacoes"):
+                self.assertTrue((det.get(field) or "").strip(), f"Empty {field} in {cid}")
+
+        listed = FinanceiroPlugin().list_scenarios()
+        self.assertEqual(len(listed), len(SCENARIO_ORDER))
+        for item in listed:
+            self.assertTrue(item.get("objetivo"))
+            self.assertTrue(item.get("dados"))
+            self.assertTrue(item.get("validacoes"))
+
+        rep = ValidationRunReport(
+            run_id="20261202_test_sim",
+            created_at="2026-12-02 10:50:00",
+            run_type="origin_simulator",
+            system_id="financeiro",
+            db_id="TEST",
+            db_label="Base Teste",
+            fb_version="5.0",
+            verdict="APROVADO",
+            elapsed_s=1.0,
+            simulator_report={
+                "mode": "financeiro",
+                "estado": "RS",
+                "catalog": {"C01_ENC_SIMPLES_2026": SCENARIO_DETAILS["C01_ENC_SIMPLES_2026"]["resumo"]},
+                "comparison": {
+                    "C01_ENC_SIMPLES_2026": {
+                        "diffs": {},
+                        "old": {},
+                        "new": {},
+                    }
+                },
+            },
+        )
+        md = export_markdown(rep)
+        ht = export_html(rep)
+        self.assertIn("Explicação dos cenários simulados", md)
+        self.assertIn(SCENARIO_DETAILS["C01_ENC_SIMPLES_2026"]["objetivo"], md)
+        self.assertIn(SCENARIO_DETAILS["C01_ENC_SIMPLES_2026"]["objetivo"], ht)
 
 
 if __name__ == "__main__":

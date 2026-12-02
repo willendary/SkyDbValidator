@@ -2,6 +2,7 @@
 """Origin System Simulator page (synthetic insertions into BASE ANTIGA vs BASE NOVA)."""
 from __future__ import annotations
 
+import pandas as pd
 import streamlit as st
 
 from core.config import PROJECT_ROOT
@@ -35,6 +36,25 @@ else:
                 format_func=lambda x: f"{x} — {next((s['label'] for s in scenarios if s['id'] == x), x)}",
                 key="sim_scenarios",
             )
+            shown_scenarios = [s for s in scenarios if not sel_scn or s["id"] in sel_scn]
+            with st.expander("Entenda o que cada cenário faz", icon=":material/info:", expanded=False):
+                st.dataframe(
+                    pd.DataFrame(
+                        [
+                            {
+                                "Cenário": s["id"],
+                                "Resumo": s.get("label", s["id"]),
+                                "O que faz": s.get("objetivo", s.get("label", "")),
+                                "Massa inserida": s.get("dados", "-"),
+                                "O que compara": s.get("validacoes", "-"),
+                            }
+                            for s in shown_scenarios
+                        ]
+                    ),
+                    hide_index=True,
+                    width="stretch",
+                    alt="Explicação detalhada do que cada cenário do simulador executa",
+                )
         run_hook = st.checkbox("Executar hook pós-atualização na cópia NOVA", value=bool(profile.post_update_command), key="sim_run_hook")
         btn_run = st.button("Executar Simulador de Origem", type="primary", icon=":material/science:", key="sim_btn_run")
 
