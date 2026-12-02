@@ -45,8 +45,10 @@ def compute_overall_verdict(
             diffs = int(sim_dict.get("diff_count", 0))
             verdicts.append("APROVADO_COM_ALERTAS" if diffs > 0 else "APROVADO")
         else:
-            diffs = int(sim_dict.get("diff_non_2027_count", 0))
-            verdicts.append("APROVADO_COM_ALERTAS" if diffs > 0 else "APROVADO")
+            attention = sim_dict.get("attention_count")
+            if attention is None:
+                attention = int(sim_dict.get("diff_non_2027_count", 0))
+            verdicts.append("APROVADO_COM_ALERTAS" if int(attention) > 0 else "APROVADO")
 
     if "FALHOU" in verdicts:
         return "FALHOU"
@@ -169,6 +171,11 @@ def execute_validation_pipeline(
             (sim_dict or {}).get("diff_count", 0)
             if (sim_dict or {}).get("mode") == "generic"
             else (sim_dict or {}).get("diff_non_2027_count", 0)
+        ),
+        "sim_attention_count": (
+            (sim_dict or {}).get("diff_count", 0)
+            if (sim_dict or {}).get("mode") == "generic"
+            else (sim_dict or {}).get("attention_count", (sim_dict or {}).get("diff_non_2027_count", 0))
         ),
     }
 

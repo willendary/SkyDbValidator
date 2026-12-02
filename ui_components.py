@@ -7,6 +7,7 @@ import streamlit as st
 
 from core.models import ValidationRunReport
 from core.reports import export_html, export_json, export_markdown
+from systems.financeiro.origin_simulator import classify_scenario_diff
 
 
 def verdict_badge(verdict: str) -> None:
@@ -331,44 +332,72 @@ def render_simulator_report(sim: dict, key_prefix: str = "sim") -> None:
     comp = sim.get("comparison") or {}
     cat = sim.get("catalog") or {}
 
+    classified: dict[str, dict[str, str]] = {}
+    counts = {"IDÊNTICO": 0, "CORREÇÃO": 0, "PADRONIZAÇÃO": 0, "NOVOS_TRIBUTOS_2027": 0, "ATENÇÃO": 0}
+    for cid, cdata in comp.items():
+        cls_info = cdata.get("classification") or classify_scenario_diff(cid, cdata)
+        classified[cid] = cls_info
+        st_name = cls_info.get("status", "ATENÇÃO")
+        counts[st_name] = counts.get(st_name, 0) + 1
+
     with st.container(horizontal=True):
         st.metric("UF", sim.get("estado", "-"), border=True)
-        st.metric("LC 807", sim.get("lc807", "-") or "-", border=True)
-        st.metric("Cenários simulados", str(len(comp)), border=True)
-        st.metric("Diferenças não-2027", str(sim.get("diff_non_2027_count", 0)), border=True)
+        st.metric("Cenários", str(len(comp)), border=True)
+        st.metric("Idênticos", str(counts["IDÊNTICO"]), border=True)
+        st.metric("Correções / Padronizações", str(counts["CORREÇÃO"] + counts["PADRONIZAÇÃO"]), border=True)
+        st.metric("2027 (CBS/IBS)", str(counts["NOVOS_TRIBUTOS_2027"]), border=True)
+        st.metric("Atenção / Regressão", str(counts["ATENÇÃO"]), border=True)
+
+    all_statuses = ["ATENÇÃO", "CORREÇÃO", "PADRONIZAÇÃO", "NOVOS_TRIBUTOS_2027", "IDÊNTICO"]
+    status_filter = st.pills(
+        "Filtrar por classificação",
+        all_statuses,
+        selection_mode="multi",
+        default=all_statuses,
+        key=f"{key_prefix}_cls_filter",
+    )
 
     matrix_rows = []
     for cid, cdata in comp.items():
+        cls_info = classified[cid]
+        st_lbl = cls_info.get("status", "ATENÇÃO")
+        if status_filter and st_lbl not in status_filter:
+            continue
         d_areas = list((cdata.get("diffs") or {}).keys())
-        if not d_areas:
-            st_lbl = "IDÊNTICO"
-        elif cid.startswith(("C11", "C12")):
-            st_lbl = "NOVOS TRIBUTOS 2027"
-        else:
-            st_lbl = "DIFERENÇA"
         matrix_rows.append(
             {
                 "Cenário": cid,
                 "Descrição": cat.get(cid, cid),
-                "Status": st_lbl,
+                "Classificação": st_lbl,
                 "Áreas com diferença": ", ".join(d_areas) if d_areas else "-",
+                "Diagnóstico": cls_info.get("reason", ""),
             }
         )
     st.dataframe(
         pd.DataFrame(matrix_rows),
         hide_index=True,
         width="stretch",
-        alt="Comparação lado a lado dos cenários de sistema de origem",
+        alt="Comparação lado a lado dos cenários de sistema de origem com classificação diagnóstica",
     )
 
     if comp:
         chosen = st.selectbox(
             "Detalhar cenário (Base Antiga vs Base Nova)",
             list(comp.keys()),
-            format_func=lambda x: f"{x} — {cat.get(x, x)}",
+            format_func=lambda x: f"[{classified[x]['status']}] {x} — {cat.get(x, x)}",
             key=f"{key_prefix}_scenario_detail",
         )
         detail = comp[chosen]
+        cls_info = classified[chosen]
+        st_name = cls_info.get("status", "ATENÇÃO")
+        if st_name in ("IDÊNTICO", "CORREÇÃO"):
+            st.badge(st_name, icon=":material/check_circle:", color="green")
+        elif st_name in ("PADRONIZAÇÃO", "NOVOS_TRIBUTOS_2027"):
+            st.badge(st_name, icon=":material/info:", color="blue")
+        else:
+            st.badge(st_name, icon=":material/warning:", color="red")
+        st.caption(cls_info.get("reason", ""))
+
         c_old, c_new = st.columns(2)
         with c_old:
             with st.container(border=True):

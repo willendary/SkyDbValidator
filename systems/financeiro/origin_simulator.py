@@ -856,6 +856,151 @@ def _parse_snapshot(rows: list[list[str]]) -> dict[str, Any]:
     return snap
 
 
+def classify_scenario_diff(cid: str, c_res: dict[str, Any]) -> dict[str, str]:
+    """Classify scenario diffs into ATENÇÃO, CORREÇÃO, PADRONIZAÇÃO, NOVOS_TRIBUTOS_2027, or IDÊNTICO."""
+    diffs = c_res.get("diffs") or {}
+    old_d = c_res.get("old") or {}
+    new_d = c_res.get("new") or {}
+
+    # 1. Checagem obrigatória de consistência interna na BASE NOVA (nunca mascarar base nova inconsistente)
+    if "OTR" in new_d and "MOV" in new_d:
+        new_otr = float(new_d["OTR"].get("APAGAR", 0.0))
+        new_mov = float(new_d["MOV"].get("SUM", 0.0))
+        if abs(new_otr - new_mov) >= 0.005:
+            return {
+                "status": "ATENÇÃO",
+                "reason": (
+                    f"Inconsistência na base nova: Recibo (APAGAR={new_otr:.2f}) "
+                    f"diverge da Movimentação de Caixa (MOV={new_mov:.2f})."
+                ),
+            }
+
+    if "OTE" in new_d and "TBL_ER" in new_d and cid != "C08_MULTI_ENCAMINHAMENTO_RECIBO":
+        new_ote_ap = float(new_d["OTE"].get("APAGAR", 0.0))
+        new_er_ap = float(new_d["TBL_ER"].get("APAGAR", 0.0))
+        new_ote_iss = float(new_d["OTE"].get("ISSQN", 0.0))
+        new_er_iss = float(new_d["TBL_ER"].get("ISSQN", 0.0))
+        if abs(new_ote_ap - new_er_ap) >= 0.005 or abs(new_ote_iss - new_er_iss) >= 0.005:
+            return {
+                "status": "ATENÇÃO",
+                "reason": (
+                    f"Inconsistência na base nova entre OBTERTOTENCAMINHA (APAGAR={new_ote_ap:.2f}, ISSQN={new_ote_iss:.2f}) "
+                    f"e tabela ENCAMINHARECIBOS (APAGAR={new_er_ap:.2f}, ISSQN={new_er_iss:.2f})."
+                ),
+            }
+
+    if "OTR" in new_d and "TBL_REC" in new_d:
+        new_otr_ap = float(new_d["OTR"].get("APAGAR", 0.0))
+        new_rec_ap = float(new_d["TBL_REC"].get("APAGAR", 0.0))
+        if abs(new_otr_ap - new_rec_ap) >= 0.005:
+            return {
+                "status": "ATENÇÃO",
+                "reason": (
+                    f"Inconsistência na base nova entre OBTERTOTAISRECIBO (APAGAR={new_otr_ap:.2f}) "
+                    f"e tabela RECIBOS (APAGAR={new_rec_ap:.2f})."
+                ),
+            }
+
+    # 2. Sem diffs -> Idêntico
+    if not diffs:
+        return {
+            "status": "IDÊNTICO",
+            "reason": "Sem alterações entre Base Antiga e Base Nova.",
+        }
+
+    # 3. Cenários 2027 com consistência interna validada acima
+    if cid.startswith(("C11", "C12")):
+        return {
+            "status": "NOVOS_TRIBUTOS_2027",
+            "reason": "Ativação de CBS/IBS em 2027 com fechamento consistente entre tabelas, procedures e caixa.",
+        }
+
+    # 4. Tabela ENCAMINHARECIBOS passou a alinhar com OBTERTOTENCAMINHA (antes gravava zerado)
+    if set(diffs.keys()) == {"TBL_ER"} and "OTE" in old_d and "TBL_ER" in old_d and "TBL_ER" in new_d:
+        if cid == "C08_MULTI_ENCAMINHAMENTO_RECIBO":
+            old_iss = float(old_d["TBL_ER"].get("ISSQN", 0.0))
+            new_emol = float(new_d["TBL_ER"].get("EMOL", 0.0))
+            new_iss = float(new_d["TBL_ER"].get("ISSQN", 0.0))
+            new_enc = float(new_d["TBL_ER"].get("ENC", 0.0))
+            if abs(old_iss) < 0.005 and new_iss > 0.0 and abs(new_enc - (new_emol + new_iss)) < 0.005:
+                return {
+                    "status": "CORREÇÃO",
+                    "reason": (
+                        "Tabela ENCAMINHARECIBOS passou a gravar os mesmos totais retornados por OBTERTOTENCAMINHA "
+                        "(antes gravava ISSQN zerado)."
+                    ),
+                }
+        else:
+            old_ote_ap = float(old_d["OTE"].get("APAGAR", 0.0))
+            old_er_ap = float(old_d["TBL_ER"].get("APAGAR", 0.0))
+            old_ote_iss = float(old_d["OTE"].get("ISSQN", 0.0))
+            old_er_iss = float(old_d["TBL_ER"].get("ISSQN", 0.0))
+            if abs(old_er_ap - old_ote_ap) >= 0.005 or abs(old_er_iss - old_ote_iss) >= 0.005:
+                return {
+                    "status": "CORREÇÃO",
+                    "reason": (
+                        "Tabela ENCAMINHARECIBOS passou a gravar os mesmos totais retornados por OBTERTOTENCAMINHA "
+                        "(antes gravava ISSQN/tributos zerados)."
+                    ),
+                }
+
+    # 5. Base antiga tinha divergência entre Recibo (OTR) e Caixa (MOV) que agora fecha 100% na base nova
+    if "OTR" in old_d and "MOV" in old_d and "OTR" in new_d:
+        old_otr = float(old_d["OTR"].get("APAGAR", 0.0))
+        old_mov = float(old_d["MOV"].get("SUM", 0.0))
+        new_otr = float(new_d["OTR"].get("APAGAR", 0.0))
+        if abs(old_otr - old_mov) >= 0.005:
+            return {
+                "status": "CORREÇÃO",
+                "reason": (
+                    f"Fechou divergência da base antiga entre Recibo ({old_otr:.2f}) e Caixa ({old_mov:.2f}); "
+                    f"na base nova ambos fecham em {new_otr:.2f}."
+                ),
+            }
+
+    # 6. Correção de ISSQN sobre débito/estorno e item gratuito no C09
+    if cid == "C09_DEBITO_ESTORNO_E_GRATUITO" and "OTR" in old_d and "OTR" in new_d:
+        old_iss = float(old_d["OTR"].get("ISSQN", 0.0))
+        new_iss = float(new_d["OTR"].get("ISSQN", 0.0))
+        if abs(new_iss - 15.0) < 0.005 and abs(old_iss - 15.0) >= 0.005:
+            return {
+                "status": "CORREÇÃO",
+                "reason": (
+                    f"Corrigiu ISSQN sobre estorno/ato gratuito (antes {old_iss:.2f}, "
+                    f"agora {new_iss:.2f} = 5% sobre emolumento líquido)."
+                ),
+            }
+
+    # 7. Padronização de sinal de TOTALDEPOSITO em OBTERTOTENCAMINHA
+    if set(diffs.keys()) == {"OTE"} and set((diffs.get("OTE") or {}).keys()) == {"DEP"}:
+        if "OTE" in old_d and "OTE" in new_d:
+            old_dep = float(old_d["OTE"].get("DEP", 0.0))
+            new_dep = float(new_d["OTE"].get("DEP", 0.0))
+            if abs(abs(old_dep) - abs(new_dep)) < 0.005:
+                return {
+                    "status": "PADRONIZAÇÃO",
+                    "reason": "Padronização do sinal de OBTERTOTENCAMINHA.TOTALDEPOSITO (valor absoluto, TOTALAPAGAR e Caixa inalterados).",
+                }
+
+    # 8. Padronização de encaminhamento cancelado no C10B
+    if cid == "C10B_RECIBO_CANCELADO_COM_FRJ" and all(k in new_d for k in ("OTE", "TBL_ER", "OTR")) and "OTR" in old_d:
+        if (
+            abs(float(new_d["OTE"].get("APAGAR", -1.0))) < 0.005
+            and abs(float(new_d["TBL_ER"].get("APAGAR", -1.0))) < 0.005
+            and abs(float(new_d["OTR"].get("APAGAR", 0.0)) - float(old_d["OTR"].get("APAGAR", 0.0))) < 0.005
+        ):
+            return {
+                "status": "PADRONIZAÇÃO",
+                "reason": "Padronização de encaminhamento cancelado (SITUACAO='C') zerando valores pendentes sem alterar o total do recibo.",
+            }
+
+    # 9. Fallback seguro -> ATENÇÃO
+    return {
+        "status": "ATENÇÃO",
+        "reason": "Divergência não classificada como correção/padronização — revisar valores lado a lado.",
+    }
+
+
 def _compare_snapshots(old_s: dict[str, Any], new_s: dict[str, Any], order: list[str]) -> dict[str, Any]:
     summary: dict[str, Any] = {}
     base_cols_ote = ["EMOL", "LANC", "REP", "SELO", "ISSQN", "DEP", "ENC", "APAGAR", "FRJ", "FRJA", "FUNDEP", "DISTR", "CCRCPN"]
@@ -906,6 +1051,7 @@ def _compare_snapshots(old_s: dict[str, Any], new_s: dict[str, Any], order: list
                     "new": new_s["COMP_DEP"][cen],
                     "delta": round(new_s["COMP_DEP"][cen] - old_s["COMP_DEP"][cen], 2),
                 }
+        c_res["classification"] = classify_scenario_diff(cen, c_res)
         summary[cen] = c_res
     return summary
 
@@ -983,6 +1129,17 @@ def run_financeiro_origin_simulator(
         for cid, cdata in comp.items()
         if (cdata.get("diffs") or {}) and not cid.startswith(("C11", "C12"))
     )
+    classification_counts = {
+        "IDÊNTICO": 0,
+        "CORREÇÃO": 0,
+        "PADRONIZAÇÃO": 0,
+        "NOVOS_TRIBUTOS_2027": 0,
+        "ATENÇÃO": 0,
+    }
+    for cdata in comp.values():
+        st_cls = (cdata.get("classification") or {}).get("status", "ATENÇÃO")
+        classification_counts[st_cls] = classification_counts.get(st_cls, 0) + 1
+    attention_count = classification_counts["ATENÇÃO"]
     if progress_cb:
         progress_cb("Simulador de Origem concluído.", 1.0)
 
@@ -1000,5 +1157,7 @@ def run_financeiro_origin_simulator(
         "catalog": {k: SCENARIO_CATALOG[k] for k in order},
         "comparison": comp,
         "diff_non_2027_count": diff_non_2027,
+        "attention_count": attention_count,
+        "classification_counts": classification_counts,
         "elapsed_s": round(time.time() - t0, 2),
     }
